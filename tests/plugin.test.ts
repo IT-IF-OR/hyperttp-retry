@@ -186,6 +186,89 @@ describe("withRetry", () => {
     },
   );
 
+  describe("zero-retry fast path", () => {
+    it("preserves binding and response identity without consulting retry policy", async () => {
+      const shouldRetry = vi.fn(() => true);
+      const send = vi.fn(function (this: IHyperCore, req: SendRequest) {
+        expect(this).toBe(client);
+        expect(req).toBe(request);
+        return Promise.resolve(response);
+      });
+      const client = withRetry(createClient(send), { maxRetries: 0, shouldRetry });
+      await expect(client.send(request)).resolves.toBe(response);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(shouldRetry).not.toHaveBeenCalled();
+    });
+
+    it.each(["request", "input"])(
+      "rejects an already aborted %s signal before sending",
+      async (source) => {
+        const controller = new AbortController();
+        const reason = new Error("cancelled");
+        controller.abort(reason);
+        const send = vi.fn().mockResolvedValue(response);
+        const client = withRetry(createClient(send), { maxRetries: 0 });
+        const req =
+          source === "request"
+            ? { ...request, signal: controller.signal }
+            : { ...request, input: { signal: controller.signal } };
+        let pending: Promise<UniversalResponse> | undefined;
+        expect(() => {
+          pending = client.send(req);
+        }).not.toThrow();
+        await expect(pending).rejects.toBe(reason);
+        expect(send).not.toHaveBeenCalled();
+      },
+    );
+
+    it("prefers the request signal and does not recheck cancellation after completion", async () => {
+      const controller = new AbortController();
+      const send = vi.fn(() => {
+        controller.abort("during send");
+        return Promise.resolve(response);
+      });
+      const client = withRetry(createClient(send), { maxRetries: 0 });
+      await expect(
+        client.send({
+          ...request,
+          signal: controller.signal,
+          input: { signal: AbortSignal.abort("ignored") },
+        }),
+      ).resolves.toBe(response);
+    });
+
+    it("converts synchronous send throws into rejection with the original reason", async () => {
+      const reason = new Error("send failed");
+      const send = vi.fn(() => {
+        throw reason;
+      });
+      const client = withRetry(createClient(send), { maxRetries: 0 });
+      let pending: Promise<UniversalResponse> | undefined;
+      expect(() => {
+        pending = client.send(request);
+      }).not.toThrow();
+      await expect(pending).rejects.toBe(reason);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks the zero-retry wrapper as installed", async () => {
+      const send = vi.fn().mockResolvedValue(response);
+      const client = withRetry(createClient(send), { maxRetries: 0 });
+      const wrapped = client.send;
+      withRetry(client, { maxRetries: 3 });
+      expect(client.send).toBe(wrapped);
+      await expect(client.send(request)).resolves.toBe(response);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it("still validates limits before installing", () => {
+      const client = createClient(vi.fn());
+      const original = client.send;
+      expect(() => withRetry(client, { maxRetries: 0, maxDelay: -1 })).toThrow(TypeError);
+      expect(client.send).toBe(original);
+    });
+  });
+
   it("does not retry when maxRetries is zero", async () => {
     const error = { status: 503 };
     const send = vi.fn().mockRejectedValue(error);

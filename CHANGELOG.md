@@ -1,5 +1,23 @@
 # Changelog
 
+## [3.0.4] - 2026-12-04
+
+### Changed
+
+- Update the `@hyperttp/types` dependency requirement to `^0.5.8`.
+- Added a dedicated `maxRetries: 0` send wrapper that preserves the retry wrapper's cancellation and rejected-Promise behavior without evaluating retry policy.
+
+### Added
+
+- Added regression coverage for the zero-retry path, including abort signals, synchronous send failures, method binding, and repeated installation.
+
+### Tooling
+
+- Add explicit Node.js, Bun, Deno, and headless Chromium test commands plus a sequential four-runtime matrix; preserve the existing `test` command.
+- Merge the base test configuration into a separate Playwright browser configuration, align the browser provider with Vitest 5.1.2, and document setup and commands in English and Russian.
+- Add root-level `tsconfig.test.json` and include source and test typechecking in the `typecheck` command.
+- Add GitHub Actions quality/build checks and Node.js, Bun, Deno, and Chromium runtime jobs; create a missing `v<version>` tag only after all required jobs succeed on a push to `main`, without replacing existing tags.
+
 ## [3.0.0] - 2026-11-03
 
 - Require `@hyperttp/types@^0.5.0` and validate against the registry declarations.
